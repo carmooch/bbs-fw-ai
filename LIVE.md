@@ -77,6 +77,7 @@ bbs-link config get LaunchSensing
 bbs-link config set "StandardAssistLevels[3].MaxCurrentPercent=40" --dry-run
 bbs-link config undo
 bbs-link capture                  pedal sensor steadiness check (turn the cranks ~6 turns)
+bbs-link pattern --check          the learned pedal sensor pattern, and whether it still matches
 bbs-link stop                     level 0, port closed
 ```
 

@@ -42,6 +42,8 @@ check "level out of range refused" 'refused "Level must be 0-9" level 10'
 
 cap=$(json capture)
 check "pedal sensor capture" '[ "$(echo "$cap" | field "d[\"usable\"]")" = "True" ]'
+pat=$(json pattern)
+check "learned pattern reads" '[ "$(echo "$pat" | field "d[\"learned_revs\"] == 0 or abs(d[\"total_deg\"] - 360) < 0.5")" = "True" ]'
 
 # wait until the cranks have stopped (25 s in) and the wheel too
 for _ in $(seq 120); do

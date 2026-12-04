@@ -47,6 +47,7 @@
 #define OPCODE_READ_CONFIG						0x03
 #define OPCODE_READ_STATUS						0x04
 #define OPCODE_READ_PAS_CAPTURE					0x05
+#define OPCODE_READ_EFFORT_PATTERN				0x06
 
 #define OPCODE_WRITE_EVTLOG_ENABLE				0xf0
 #define OPCODE_WRITE_CONFIG						0xf1
@@ -59,6 +60,7 @@
 // answering never stalls the main loop, even with the motor running.
 #define STATUS_PAYLOAD_SIZE						21
 #define CAPTURE_EDGES_PER_READ					10
+#define PATTERN_SHARES_PER_READ					10
 
 
 // Bafang display communication
@@ -110,6 +112,7 @@ static int16_t process_read_evtlog_enable();
 static int16_t process_read_config();
 static int16_t process_read_status() __reentrant;
 static int16_t process_read_pas_capture() __reentrant;
+static int16_t process_read_effort_pattern() __reentrant;
 
 static int16_t process_write_evtlog_enable();
 static int16_t process_write_config();
@@ -268,6 +271,8 @@ static int16_t try_process_read_request()
 		return process_read_status();
 	case OPCODE_READ_PAS_CAPTURE:
 		return process_read_pas_capture();
+	case OPCODE_READ_EFFORT_PATTERN:
+		return process_read_effort_pattern();
 	}
 
 	return DISCARD;
@@ -543,6 +548,50 @@ static int16_t process_read_pas_capture() __reentrant
 	}
 
 	return 5;
+}
+
+// The learned PAS pattern, PATTERN_SHARES_PER_READ segments at a time.
+// Request: first pattern index (1 byte). Reply: revolutions learned (2 bytes),
+// v^2 w while learning x10 (2 bytes), alignment (pattern index of sensor
+// segment 0, 0xff = not found yet), first index, then the shares (2 bytes
+// each, 1/2^20ths of a revolution). 29 bytes, within the transmit buffer.
+static int16_t process_read_effort_pattern() __reentrant
+{
+	if (msg_len < 4)
+	{
+		return KEEP;
+	}
+
+	if (compute_checksum(msgbuf, 3) == msgbuf[3])
+	{
+		uint16_t shares[PATTERN_SHARES_PER_READ];
+		uint16_t revs = effort_get_learned_revs();
+		uint16_t v2w = effort_get_learned_v2w_x10();
+		effort_read_pattern(msgbuf[2], shares, PATTERN_SHARES_PER_READ);
+
+		uint8_t checksum = 0;
+		write_uart_and_increment_checksum(REQUEST_TYPE_READ, &checksum);
+		write_uart_and_increment_checksum(OPCODE_READ_EFFORT_PATTERN, &checksum);
+		write_uart_and_increment_checksum((uint8_t)(revs >> 8), &checksum);
+		write_uart_and_increment_checksum((uint8_t)revs, &checksum);
+		write_uart_and_increment_checksum((uint8_t)(v2w >> 8), &checksum);
+		write_uart_and_increment_checksum((uint8_t)v2w, &checksum);
+		write_uart_and_increment_checksum(effort_get_alignment(), &checksum);
+		write_uart_and_increment_checksum(msgbuf[2], &checksum);
+		for (uint8_t i = 0; i < PATTERN_SHARES_PER_READ; ++i)
+		{
+			write_uart_and_increment_checksum((uint8_t)(shares[i] >> 8), &checksum);
+			write_uart_and_increment_checksum((uint8_t)shares[i], &checksum);
+		}
+		uart_write(checksum);
+	}
+	else
+	{
+		eventlog_write(EVT_ERROR_EXTCOM_CHEKSUM);
+		return DISCARD;
+	}
+
+	return 4;
 }
 
 static int16_t process_write_evtlog_enable()

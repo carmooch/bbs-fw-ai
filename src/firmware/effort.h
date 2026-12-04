@@ -97,4 +97,19 @@ void effort_start_capture();
 // capture state; *count is how many edges have been captured so far.
 uint8_t effort_read_capture(uint16_t first, uint16_t* dst, uint8_t n, uint16_t* count) __reentrant;
 
+// --- the learned pattern, for the tool to show ---
+
+// Copies n segments' shares of a revolution (1/2^20ths) from pattern index
+// first into dst, 0 past the end.
+void effort_read_pattern(uint8_t first, uint16_t* dst, uint8_t n) __reentrant;
+
+// Revolutions the pattern was learned over (0 = none; stops counting at
+// 65535), and v^2 w while learning (m^2/s^2 rad/s) x10.
+uint16_t effort_get_learned_revs();
+uint16_t effort_get_learned_v2w_x10() __reentrant;
+
+// Where the crank is on the pattern: the pattern index of sensor segment 0,
+// or 0xff while it hasn't been found since power-on.
+uint8_t effort_get_alignment();
+
 #endif

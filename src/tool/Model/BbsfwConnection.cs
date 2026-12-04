@@ -46,6 +46,7 @@ namespace BBSFW.Model
 		private const int OPCODE_READ_CONFIG =			0x03;
 		private const int OPCODE_READ_STATUS =			0x04;
 		private const int OPCODE_READ_PAS_CAPTURE =		0x05;
+		private const int OPCODE_READ_EFFORT_PATTERN =	0x06;
 
 		private const int OPCODE_WRITE_EVTLOG_ENABLE =	0xf0;
 		private const int OPCODE_WRITE_CONFIG =			0xf1;
@@ -63,6 +64,7 @@ namespace BBSFW.Model
 		private static readonly byte[] BafangLevelCodes = { 0x00, 0x01, 0x0b, 0x0c, 0x0d, 0x02, 0x15, 0x16, 0x17, 0x03, 0x06 };
 
 		public const int PasCaptureEdgesPerRead = 10;
+		public const int EffortPatternSharesPerRead = 10;
 
 		private const int Keep = 0;
 		private const int Discard = -1;
@@ -85,6 +87,7 @@ namespace BBSFW.Model
 		private CompletionQueue<bool> _writeVoltageCalibrationCq = new CompletionQueue<bool>();
 		private CompletionQueue<ControllerStatus> _readStatusCq = new CompletionQueue<ControllerStatus>();
 		private CompletionQueue<PasCaptureChunk> _readPasCaptureCq = new CompletionQueue<PasCaptureChunk>();
+		private CompletionQueue<EffortPatternChunk> _readEffortPatternCq = new CompletionQueue<EffortPatternChunk>();
 		private CompletionQueue<bool> _writeResetEffortCq = new CompletionQueue<bool>();
 		private CompletionQueue<bool> _writeStartPasCaptureCq = new CompletionQueue<bool>();
 
@@ -248,6 +251,17 @@ namespace BBSFW.Model
 			return await reply;
 		}
 
+		// The learned pedal sensor pattern, from pattern index first. Firmware
+		// before this command doesn't answer: the request times out.
+		public async Task<RequestResult<EffortPatternChunk>> ReadEffortPattern(int first, TimeSpan timeout)
+		{
+			var reply = _readEffortPatternCq.Expect(timeout);
+			var buf = new List<byte> { REQUEST_TYPE_READ, OPCODE_READ_EFFORT_PATTERN, (byte)first };
+			buf.Add(ComputeChecksum(buf, buf.Count));
+			_port.Write(buf.ToArray(), 0, buf.Count);
+			return await reply;
+		}
+
 		// As the display does it: level 0-9, or 10 for walk. No reply.
 		public void SetAssistLevel(int level)
 		{
@@ -368,6 +382,8 @@ namespace BBSFW.Model
 				return ProcessReadResponseStatus();
 			case OPCODE_READ_PAS_CAPTURE:
 				return ProcessReadResponsePasCapture();
+			case OPCODE_READ_EFFORT_PATTERN:
+				return ProcessReadResponseEffortPattern();
 			}
 
 			return -1;
@@ -586,6 +602,40 @@ namespace BBSFW.Model
 				Count = _rxBuffer[3] << 8 | _rxBuffer[4],
 				First = _rxBuffer[5] << 8 | _rxBuffer[6],
 				Edges = edges
+			});
+
+			return MessageSize;
+		}
+
+		private int ProcessReadResponseEffortPattern()
+		{
+			// type, opcode, revolutions (2), v^2 w x10 (2), alignment, first,
+			// shares (2 each), checksum
+			const int MessageSize = 8 + 2 * EffortPatternSharesPerRead + 1;
+
+			if (_rxBuffer.Count < MessageSize)
+			{
+				return Keep;
+			}
+
+			if (ComputeChecksum(_rxBuffer, MessageSize - 1) != _rxBuffer[MessageSize - 1])
+			{
+				return Discard;
+			}
+
+			var shares = new ushort[EffortPatternSharesPerRead];
+			for (int i = 0; i < shares.Length; ++i)
+			{
+				shares[i] = (ushort)(_rxBuffer[8 + 2 * i] << 8 | _rxBuffer[9 + 2 * i]);
+			}
+
+			_readEffortPatternCq.Complete(new EffortPatternChunk
+			{
+				LearnedRevolutions = _rxBuffer[2] << 8 | _rxBuffer[3],
+				LearnedV2wX10 = _rxBuffer[4] << 8 | _rxBuffer[5],
+				Alignment = _rxBuffer[6],
+				First = _rxBuffer[7],
+				Shares = shares
 			});
 
 			return MessageSize;

@@ -47,6 +47,7 @@ namespace BBSFW.Link
 			{
 				case "watch": return TimeSpan.FromSeconds(((double?)request["seconds"] ?? 10) + 30);
 				case "capture": return TimeSpan.FromSeconds(200);
+				case "pattern": return TimeSpan.FromSeconds(request["check"]?.GetValue<bool>() == true ? 260 : 90);
 				default: return TimeSpan.FromSeconds(90);
 			}
 		}
@@ -107,6 +108,9 @@ namespace BBSFW.Link
   bbs-link config load FILE [--dry-run] [--battery]
   bbs-link capture                       pedal sensor steadiness check: turn the cranks
                                          forwards for about 6 turns
+  bbs-link pattern [--check]             the pedal sensor pattern effort sensing learned, as
+                                         numbers and a picture; --check also matches it
+                                         against the cranks turned by hand (about 6 turns)
   bbs-link reset-effort --yes            forget the learned pedal sensor pattern
   bbs-link calibrate-voltage VOLTS       the battery voltage you measured
   bbs-link stop                          level 0, close the port, end the server
@@ -197,6 +201,8 @@ Add --json to any command for the raw reply.";
 					return new JsonObject { ["cmd"] = "events", ["count"] = args.Count > 1 ? int.Parse(args[1], c) : 30 };
 				case "capture":
 					return new JsonObject { ["cmd"] = "capture" };
+				case "pattern":
+					return new JsonObject { ["cmd"] = "pattern", ["check"] = Flag("--check") };
 				case "reset-effort":
 					if (!Flag("--yes"))
 					{

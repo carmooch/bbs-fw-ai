@@ -106,7 +106,7 @@ void effort_read_pattern(uint8_t first, uint16_t* dst, uint8_t n) __reentrant;
 // Revolutions the pattern was learned over (0 = none; stops counting at
 // 65535), and v^2 w while learning (m^2/s^2 rad/s) x10.
 uint16_t effort_get_learned_revs();
-uint16_t effort_get_learned_v2w_x10();
+uint16_t effort_get_learned_v2w_x10() __reentrant;
 
 // Where the crank is on the pattern: the pattern index of sensor segment 0,
 // or 0xff while it hasn't been found since power-on.

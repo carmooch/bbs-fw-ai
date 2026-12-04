@@ -238,7 +238,7 @@ static int test_effort_pattern_reads_back_the_sensor(void)
 		}
 	}
 
-	double total = 0, best = 1e9;
+	double total = 0, best = 1e9, spread = 0;
 	for (int q = 0; q < EDGES; ++q)
 	{
 		total += shares[q] * 360.0 / 1048576.0;
@@ -259,14 +259,20 @@ static int test_effort_pattern_reads_back_the_sensor(void)
 			}
 			double d = shares[(k + r) % EDGES] * 360.0 / 1048576.0 - seg;
 			sum += d * d;
+			if (r == 0)
+			{
+				spread += (seg - 3.75) * (seg - 3.75);
+			}
 		}
 		if (sqrt(sum / EDGES) < best)
 		{
 			best = sqrt(sum / EDGES);
 		}
 	}
-	printf("  pattern against the sensor: %.4f degrees RMS\n", best);
-	ASSERT_TRUE(best < 0.05);
+	spread = sqrt(spread / EDGES);
+	// within the learning's precision: far closer than the sensor is to even
+	printf("  pattern against the sensor: %.4f degrees RMS, sensor %.4f off even\n", best, spread);
+	ASSERT_TRUE(best < 0.25 * spread);
 
 	// power cycle: not known where the crank is until it's found again
 	g_hw.wheel_rpm_x10 = 0;

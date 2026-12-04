@@ -204,6 +204,82 @@ static int test_effort_invalid_above_max_speed(void)
 	return 1;
 }
 
+// The pattern as the tool reads it (extcom: 10 shares at a time): the
+// crank's real segment lengths at some rotation, and where the crank is
+// known once it's been found again after a power cycle.
+static int test_effort_pattern_reads_back_the_sensor(void)
+{
+	crank_t c;
+	boot();
+	crank_init(&c, 5, 0);
+
+	uint16_t shares[EDGES];
+	effort_read_pattern(0, shares, 10);
+	ASSERT_EQ(0, effort_get_learned_revs());
+	ASSERT_EQ(0, shares[0]);
+
+	learn(&c);
+	ASSERT_TRUE(effort_get_learned_revs() >= 200);
+	ASSERT_TRUE(effort_get_learned_v2w_x10() > 0);
+	ASSERT_TRUE(effort_get_alignment() != 0xff);
+
+	for (int first = 0; first < EDGES; first += 10)
+	{
+		uint16_t chunk[10];
+		effort_read_pattern((uint8_t)first, chunk, 10);
+		for (int i = 0; i < 10 && first + i < EDGES; ++i)
+		{
+			shares[first + i] = chunk[i];
+		}
+		if (first + 10 > EDGES)
+		{
+			// past the end reads as 0
+			ASSERT_EQ(0, chunk[EDGES - first]);
+		}
+	}
+
+	double total = 0, best = 1e9;
+	for (int q = 0; q < EDGES; ++q)
+	{
+		total += shares[q] * 360.0 / 1048576.0;
+	}
+	printf("  pattern: whole turn %.3f degrees\n", total);
+	ASSERT_TRUE(fabs(total - 360) < 0.5);
+
+	// against the crank's segments (segment k ends at edge k), at every rotation
+	for (int r = 0; r < EDGES; ++r)
+	{
+		double sum = 0;
+		for (int k = 0; k < EDGES; ++k)
+		{
+			double seg = c.edge_deg[k] - c.edge_deg[(k + EDGES - 1) % EDGES];
+			if (seg < 0)
+			{
+				seg += 360;
+			}
+			double d = shares[(k + r) % EDGES] * 360.0 / 1048576.0 - seg;
+			sum += d * d;
+		}
+		if (sqrt(sum / EDGES) < best)
+		{
+			best = sqrt(sum / EDGES);
+		}
+	}
+	printf("  pattern against the sensor: %.4f degrees RMS\n", best);
+	ASSERT_TRUE(best < 0.05);
+
+	// power cycle: not known where the crank is until it's found again
+	g_hw.wheel_rpm_x10 = 0;
+	effort_process();
+	effort_init();
+	ASSERT_EQ(0xff, effort_get_alignment());
+	crank_init(&c, 5, 200.0);
+	ride(&c, 12, 60, 1.2, 200, -1);
+	ASSERT_TRUE(effort_get_alignment() != 0xff);
+
+	return 1;
+}
+
 static int test_effort_realigns_after_power_cycle(void)
 {
 	crank_t c;
@@ -773,6 +849,7 @@ void test_effort_run(void)
 	RUN_TEST(test_effort_learns_while_cruising);
 	RUN_TEST(test_effort_tracks_rider_power_on_a_climb);
 	RUN_TEST(test_effort_invalid_above_max_speed);
+	RUN_TEST(test_effort_pattern_reads_back_the_sensor);
 	RUN_TEST(test_effort_realigns_after_power_cycle);
 	RUN_TEST(test_effort_recovers_from_a_missed_edge);
 	RUN_TEST(test_effort_tracks_rider_power_while_speeding_up);

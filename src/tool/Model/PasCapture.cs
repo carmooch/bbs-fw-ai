@@ -118,6 +118,10 @@ namespace BBSFW.Model
 		// time share of each channel state: PAS1 only, both, PAS2 only, neither
 		public double[] StateSharePercent { get; private set; } = new double[4];
 
+		// each segment's share of its turn, from the capture's first segment
+		// (null if there weren't two clean turns)
+		public double[] Pattern { get; private set; }
+
 		public double JitterPercent { get; private set; }
 		public double TimingJitterPercent { get; private set; }
 
@@ -221,6 +225,7 @@ namespace BBSFW.Model
 					pattern[k] += t[r * EdgesPerRevolution + k] / rev / a.Revolutions;
 				}
 			}
+			a.Pattern = pattern;
 
 			// each segment against what the pattern and the local speed predict;
 			// the local speed comes from the segments around it, so slow changes

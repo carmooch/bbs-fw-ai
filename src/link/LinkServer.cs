@@ -47,6 +47,8 @@ namespace BBSFW.Link
 		private static readonly TimeSpan ShortDeadline = TimeSpan.FromSeconds(5);
 		// settings read or write (10 s timeouts of their own)
 		private static readonly TimeSpan ConfigDeadline = TimeSpan.FromSeconds(15);
+		// ten requests of the learned pattern at 1200 baud
+		private static readonly TimeSpan PatternDeadline = TimeSpan.FromSeconds(40);
 		// the pedal sensor capture waits up to a minute for pedalling
 		private static readonly TimeSpan CaptureDeadline = TimeSpan.FromSeconds(150);
 		// no live sample and no finished exchange for this long, with the port open: stalled
@@ -553,6 +555,7 @@ namespace BBSFW.Link
 				case "config-save": return await ConfigSave((string)q["path"]);
 				case "config-load": return await ConfigLoad((string)q["path"], (bool?)q["battery"] ?? false, (bool?)q["dryRun"] ?? false);
 				case "capture": return await Capture();
+				case "pattern": return await Pattern((bool?)q["check"] ?? false);
 				case "reset-effort": return await ResetEffort();
 				case "calibrate-voltage": return await CalibrateVoltage((double)q["volts"]);
 				case "events": return Events((int?)q["count"] ?? 30);
@@ -1057,6 +1060,65 @@ namespace BBSFW.Link
 				["path"] = path,
 				["text"] = a.Summary() + "\nEdges saved to " + path,
 			};
+		}
+
+		// The pedal sensor pattern effort sensing learned, read from the controller;
+		// with check, matched against a fresh capture of the sensor (cranks turning).
+		private async Task<JsonObject> Pattern(bool check)
+		{
+			RequireConnected();
+			var p = await Exchange(c => EffortPattern.Read(c, TimeSpan.FromSeconds(3)), PatternDeadline);
+			if (p == null)
+			{
+				throw new Exception("The controller didn't answer: its firmware predates reading the learned pattern. Flash the latest firmware first.");
+			}
+
+			EffortPattern.Match match = null;
+			double[] capture = null;
+			if (check && p.Learned)
+			{
+				var result = await Exchange(c => PasCaptureSession.Run(c, null, _stop.Token), CaptureDeadline);
+				if (!result.ok)
+				{
+					throw new Exception(result.message);
+				}
+				var a = PasCaptureAnalysis.Analyse(result.edges);
+				if (a.Pattern == null)
+				{
+					throw new Exception(a.Verdict);
+				}
+				capture = a.Pattern;
+				match = p.Compare(a.Pattern, a.JitterPercent);
+			}
+
+			var stamp = Now();
+			var csv = Path.Combine(_logDir, $"effort-pattern-{stamp}.csv");
+			File.WriteAllText(csv, p.ToCsv());
+			var text = p.Summary(match) + "\nSaved: " + csv;
+			string svg = null;
+			if (p.Learned)
+			{
+				svg = Path.Combine(_logDir, $"effort-pattern-{stamp}.svg");
+				File.WriteAllText(svg, p.ToSvg(capture, match));
+				text += "\nPicture: " + svg;
+			}
+			var reply = new JsonObject
+			{
+				["learned_revs"] = p.LearnedRevolutions,
+				["aligned"] = p.Aligned,
+				["total_deg"] = Math.Round(p.TotalDegrees, 3),
+				["magnet_rms_deg"] = Math.Round(p.MagnetRmsDegrees, 4),
+				["path"] = csv,
+				["svg"] = svg,
+				["text"] = text,
+			};
+			if (match != null)
+			{
+				reply["match_rms_deg"] = Math.Round(match.RmsDegrees, 4);
+				reply["match_second_deg"] = Math.Round(match.SecondBestRmsDegrees, 4);
+				reply["matches"] = EffortPattern.MatchVerdict(match).StartsWith("Matches");
+			}
+			return reply;
 		}
 
 		private async Task<JsonObject> ResetEffort()

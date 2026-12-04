@@ -1087,3 +1087,32 @@ uint8_t effort_read_capture(uint16_t first, uint16_t* dst, uint8_t n, uint16_t* 
 	return EFFORT_CAPTURE_IDLE;
 #endif
 }
+
+void effort_read_pattern(uint8_t first, uint16_t* dst, uint8_t n) __reentrant
+{
+	for (uint8_t i = 0; i < n; ++i)
+	{
+		uint16_t q = (uint16_t)first + i;
+		dst[i] = learned_revs > 0 && q < N ? learned.shares[q] : 0;
+	}
+}
+
+uint16_t effort_get_learned_revs()
+{
+	return learned_revs;
+}
+
+uint16_t effort_get_learned_v2w_x10()
+{
+	float v2w_x10 = learned.v2w * 10.0f;
+	if (learned_revs == 0 || v2w_x10 <= 0)
+	{
+		return 0;
+	}
+	return v2w_x10 >= 65535.0f ? 65535u : (uint16_t)v2w_x10;
+}
+
+uint8_t effort_get_alignment()
+{
+	return aligned ? offset : 0xff;
+}
